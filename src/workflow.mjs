@@ -45,8 +45,20 @@ export function revise(repo, root, title) {
   });
 }
 
-export function review(repo, root) {
-  const events = repo.events();
+export function addComment(repo, { revision, text, path = null, line = null, reply = null }) {
+  return repo.publish('comment', () => ({ revision, text, path, line, reply }));
+}
+
+export function replyTo(repo, reply, text) {
+  return repo.publish('comment', (events) => {
+    const parent = events.get(reply);
+    if (parent?.body.type !== 'comment') throw new Error('Comment not found');
+    const { revision, path, line } = parent.body.data;
+    return { revision, path, line, reply, text };
+  });
+}
+
+export function review(repo, root, events = repo.events()) {
   const merged = new Map();
   for (const tip of repo.refTips(events, MAIN)) {
     for (let update = tip; update; update = events.get(update.body.data.previous)) {

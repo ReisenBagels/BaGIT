@@ -191,8 +191,17 @@ export class Repository {
 
   static folder(id) {
     requireValue(digest(id), 'Expected a repository ID');
-    const home = resolve(process.env.BAGIT_HOME || join(homedir(), '.bagit'));
-    return join(home, 'repos', id);
+    return join(Repository.root(), id);
+  }
+
+  static root() {
+    return resolve(process.env.BAGIT_HOME || join(homedir(), '.bagit'), 'repos');
+  }
+
+  static list() {
+    const root = Repository.root();
+    if (!existsSync(root)) return [];
+    return readdirSync(root).filter((id) => digest(id) && existsSync(join(root, id, 'repo.json')));
   }
 
   constructor(id) {
@@ -213,12 +222,33 @@ export class Repository {
     return `bagit1.${Buffer.from(canonical(config)).toString('base64url')}`;
   }
 
-  identity() {
+  identity(create = true) {
     const file = join(this.folder, 'identity.json');
+    if (!create && !existsSync(file)) return null;
     if (!existsSync(file)) this.withLock(() => {
       if (!existsSync(file)) newIdentity(file);
     });
     return JSON.parse(readFileSync(file, 'utf8'));
+  }
+
+  localName() {
+    const file = join(this.folder, 'display-name');
+    return existsSync(file) ? readFileSync(file, 'utf8') : '';
+  }
+
+  setLocalName(name) {
+    textValue(name, 100, 'repository name');
+    save(join(this.folder, 'display-name'), name);
+  }
+
+  rememberPeers(peers) {
+    return this.withLock(() => {
+      const file = join(this.folder, 'repo.json');
+      const current = validateConfig(JSON.parse(readFileSync(file, 'utf8')));
+      this.config = validateConfig({ ...current, peers: [...new Set([...peers, ...current.peers])] });
+      save(file, JSON.stringify(this.config));
+      return this.config.peers;
+    });
   }
 
   withLock(action) {

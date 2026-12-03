@@ -3,11 +3,17 @@ import { once } from 'node:events';
 import { git } from './src/git.mjs';
 import { decodeInvite, Repository } from './src/model.mjs';
 import { serve, sync } from './src/network.mjs';
-import { MAIN, propose, push, review, revise, topicRef } from './src/workflow.mjs';
+import { MAIN, addComment, propose, push, replyTo, review, revise, topicRef } from './src/workflow.mjs';
 
-const usage = `BaGIT 0.1
+const usage = `BaGIT 0.2
 
-  init                                      Create a repository identity
+  ui [port]                                 Start the loopback workspace (default 8788)
+  daemon start [port]                       Start the background workspace and seeding service
+  daemon status | url | stop                Inspect or stop the background service
+  daemon pause | resume                     Pause or resume background seeding
+  daemon seed <repo> | unseed <repo>          Change which repositories are served
+  daemon tor <tor-path> [socks] [seed-port]   Run an installed Tor binary under BaGIT
+  init [name]                               Create a repository identity
   share <repo> [onion ...]                   Print a share code with peer hints
   join <share-code>                         Enroll a repository locally
   clone <share-code> <directory>            Clone without a working-tree checkout
@@ -33,9 +39,53 @@ function argumentsFor(args, minimum, maximum = minimum) {
 
 async function run([command, ...args]) {
   if (!command || ['help', '-h', '--help'].includes(command)) { console.log(usage); return; }
+  if (command === 'daemon') {
+    const { daemonAction, ensureDaemon, readDaemon, runDaemon, stopDaemon } = await import('./src/daemon.mjs');
+    const [verb, ...params] = args;
+    if (verb === 'run' || verb === 'start') {
+      argumentsFor(params, 0, 1);
+      const port = Number(params[0] ?? 0);
+      if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('Invalid daemon port');
+      if (verb === 'run') await runDaemon(port);
+      else console.log((await ensureDaemon(port)).origin);
+      return;
+    }
+    const service = await readDaemon();
+    if (!service) throw new Error('BaGIT daemon is stopped. Run bagit daemon start.');
+    if (verb === 'url') { argumentsFor(params, 0); console.log(service.origin); }
+    else if (verb === 'status') {
+      argumentsFor(params, 0);
+      const { token, ...status } = service;
+      console.log(JSON.stringify(status, null, 2));
+    } else if (verb === 'stop') { argumentsFor(params, 0); await stopDaemon(service); console.log('BaGIT daemon stopped'); }
+    else if (verb === 'pause' || verb === 'resume') {
+      argumentsFor(params, 0);
+      console.log(JSON.stringify(await daemonAction(service, 'desktop-pause', { paused: verb === 'pause' })));
+    } else if (verb === 'seed' || verb === 'unseed') {
+      argumentsFor(params, 1);
+      console.log(JSON.stringify(await daemonAction(service, 'serve', { repo: params[0], enable: verb === 'seed' })));
+    } else if (verb === 'tor') {
+      argumentsFor(params, 1, 3);
+      const settings = { torMode: 'managed', torExecutable: params[0], socksPort: Number(params[1] ?? service.socksPort),
+        seedPort: Number(params[2] ?? service.seedPort) };
+      const updated = await daemonAction(service, 'desktop-settings', { settings });
+      console.log(JSON.stringify(updated.tor));
+    } else throw new Error('Unknown daemon command. Run bagit help.');
+    return;
+  }
+  if (command === 'ui') {
+    argumentsFor(args, 0, 1);
+    const { createWorkspace } = await import('./src/workspace.mjs');
+    const app = createWorkspace({ port: args[0] ?? 8788 });
+    await once(app, 'listening');
+    console.log(`BaGIT workspace http://127.0.0.1:${app.address().port}`);
+    return;
+  }
   if (command === 'init') {
-    argumentsFor(args, 0);
-    console.log(Repository.create().id);
+    argumentsFor(args, 0, 1);
+    const repo = Repository.create();
+    if (args.length) repo.setLocalName(args[0]);
+    console.log(repo.id);
     return;
   }
   if (command === 'join') {
@@ -107,18 +157,13 @@ async function run([command, ...args]) {
     case 'comment': {
       if (![2, 4, 5].includes(params.length)) throw new Error('Supply a revision and text, optionally a path and line');
       const [revision, text, path = null, line, reply = null] = params;
-      console.log(repo.publish('comment', () => ({ revision, text, path, line: path === null ? null : Number(line), reply })));
+      console.log(addComment(repo, { revision, text, path, line: path === null ? null : Number(line), reply }));
       break;
     }
     case 'reply': {
       argumentsFor(params, 2);
       const [reply, text] = params;
-      console.log(repo.publish('comment', (events) => {
-        const parent = events.get(reply);
-        if (parent?.body.type !== 'comment') throw new Error('Comment not found');
-        const { revision, path, line } = parent.body.data;
-        return { revision, path, line, reply, text };
-      }));
+      console.log(replyTo(repo, reply, text));
       break;
     }
     case 'review':

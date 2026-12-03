@@ -1,0 +1,93 @@
+name: Build and publish BaGIT installers
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: win
+            architecture: x64
+            extension: exe
+          - runner: windows-11-arm
+            platform: win
+            architecture: arm64
+            extension: exe
+          - runner: macos-15-intel
+            platform: mac
+            architecture: x64
+            extension: dmg
+          - runner: macos-15
+            platform: mac
+            architecture: arm64
+            extension: dmg
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: node --test
+      - run: npm ci --no-audit --no-fund
+        working-directory: desktop
+      - name: Build installer
+        run: node desktop/node_modules/electron-builder/out/cli/cli.js --config packaging/electron-builder.yml --${{ matrix.platform }} --${{ matrix.architecture }} --publish never
+      - name: Check Windows packaged CLI
+        if: matrix.platform == 'win'
+        shell: pwsh
+        run: |
+          $cli = Get-ChildItem release-dist -Recurse -Filter bagit.cmd | Select-Object -First 1
+          if (-not $cli) { throw 'Packaged CLI is missing' }
+          $helpText = & $cli.FullName help | Out-String
+          if ($LASTEXITCODE -ne 0 -or $helpText -notmatch 'daemon start') { throw 'Packaged CLI failed' }
+      - name: Check macOS packaged CLI
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          bundle="$(find release-dist -name BaGIT.app -type d -print -quit)"
+          [[ -n "$bundle" ]]
+          help_text="$("$bundle/Contents/Resources/app/packaging/cli/bagit" help)"
+          [[ "$help_text" == *"daemon start"* ]]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bagit-${{ matrix.platform }}-${{ matrix.architecture }}
+          path: release-dist/BaGIT-*.${{ matrix.extension }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bagit-*
+          path: release-assets
+          merge-multiple: true
+      - name: Check installers and write checksums
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$(node -p 'require("./package.json").version')" == "$version" ]]
+          cd release-assets
+          sha256sum "BaGIT-$version-windows-x64.exe" "BaGIT-$version-windows-arm64.exe" \
+            "BaGIT-$version-macos-x64.dmg" "BaGIT-$version-macos-arm64.dmg" > SHA256SUMS
+      - name: Publish GitHub preview
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --prerelease \
+            --title "BaGIT $GITHUB_REF_NAME Preview" --notes-file packaging/release-notes.md

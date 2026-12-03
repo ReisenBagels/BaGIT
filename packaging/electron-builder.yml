@@ -1,0 +1,38 @@
+appId: com.reisenbagels.bagit
+productName: BaGIT
+electronVersion: 45.6.0
+asar: false
+npmRebuild: false
+directories:
+  output: release-dist
+  buildResources: packaging
+files:
+  - package.json
+  - bagit.mjs
+  - git-remote-bagit
+  - src/**
+  - ui/**
+  - desktop/main.mjs
+  - packaging/cli/bagit
+  - packaging/icon.png
+  - packaging/tray.png
+win:
+  icon: packaging/icon.png
+  target: nsis
+  artifactName: BaGIT-${version}-windows-${arch}.exe
+  extraFiles:
+    - from: packaging/cli/bagit.cmd
+      to: bagit.cmd
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+mac:
+  icon: packaging/icon.png
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
+  category: public.app-category.developer-tools
+  target: dmg
+  artifactName: BaGIT-${version}-macos-${arch}.dmg
+publish: null

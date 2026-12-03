@@ -3,4 +3,4 @@ directory=${0%/*}
 if [ "$directory" = "$0" ]; then
     directory=${0%\\*}
 fi
-exec node "$directory/src/helper.mjs" "$@"
+exec "${BAGIT_JS_RUNTIME:-node}" "$directory/src/helper.mjs" "$@"

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="BaGIT local repository and review workspace">
+  <title>BaGIT Workspace</title>
+  <link rel="icon" type="image/png" href="/brand.png">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="shell">
+    <aside class="rail" aria-label="Workspace navigation">
+      <button class="wordmark" type="button" data-action="home" aria-label="BaGIT workspace overview"><img src="/brand.png" alt="" width="118" height="59"><span>Local workspace</span></button>
+      <nav id="navigation" aria-label="Workspace"></nav>
+      <button id="connection" class="connection" type="button" data-action="network"><span class="signal"></span><span><strong>Checking Tor port</strong><small>Local connection</small></span></button>
+    </aside>
+    <div class="body">
+      <header class="topbar">
+        <div id="breadcrumb" class="breadcrumb">Workspace</div>
+        <div class="top-actions">
+          <button class="button secondary" type="button" data-action="join"><span class="glyph" aria-hidden="true">⊕</span> Join repository</button>
+          <button class="button primary" type="button" data-action="create"><span class="glyph" aria-hidden="true">+</span> New repository</button>
+        </div>
+      </header>
+      <main id="content" tabindex="-1"><p class="state-message">Opening your workspace…</p></main>
+    </div>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
+  <div id="notices" class="notices" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>

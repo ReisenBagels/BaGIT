@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+bundle_contents=$(CDPATH= cd -- "$(dirname -- "$0")/../../../.." && pwd)
+export ELECTRON_RUN_AS_NODE=1
+exec "$bundle_contents/MacOS/BaGIT" "$bundle_contents/Resources/app/bagit.mjs" "$@"

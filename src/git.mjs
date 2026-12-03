@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const MAX_BUNDLE = 16 * 1024 * 1024;
 
@@ -18,6 +19,11 @@ export function git(args, { cwd, gitDir, bagitRemote = false } = {}) {
     GIT_NO_REPLACE_OBJECTS: '1',
   });
   if (gitDir) env.GIT_DIR = gitDir;
+  if (bagitRemote) {
+    const pathName = Object.keys(env).find((key) => key.toUpperCase() === 'PATH') || 'PATH';
+    env[pathName] = `${fileURLToPath(new URL('..', import.meta.url))}${delimiter}${env[pathName] || ''}`;
+    env.BAGIT_JS_RUNTIME = process.execPath;
+  }
   const result = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
     cwd, env, encoding: 'utf8', windowsHide: true, timeout: 60_000,
   });
@@ -74,5 +80,17 @@ export function verifyBundle(bytes, oid, ancestors) {
         throw new Error(`Snapshot must include ancestor ${ancestor}`);
       }
     }
+  });
+}
+
+export function snapshotDiff(base, topic) {
+  return withTemporaryRepo('sha1', (_folder, gitDir) => {
+    const options = { gitDir };
+    for (const bundle of new Set([base.path, topic.path])) {
+      git(['bundle', 'unbundle', bundle], options);
+    }
+    const ancestor = git(['merge-base', base.commit, topic.commit], options);
+    const patch = git(['diff', '--no-ext-diff', '--no-textconv', '--no-color', ancestor, topic.commit, '--'], options);
+    return { patch: patch.slice(0, 48_000), truncated: patch.length > 48_000 };
   });
 }
