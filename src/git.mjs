@@ -1,0 +1,78 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+export const MAX_BUNDLE = 16 * 1024 * 1024;
+
+export function git(args, { cwd, gitDir, bagitRemote = false } = {}) {
+  // Keep network transports and global helpers out of Git subprocesses.
+  const env = Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => !key.toUpperCase().startsWith('GIT_')));
+  Object.assign(env, {
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_SYSTEM: process.platform === 'win32' ? 'NUL' : '/dev/null',
+    GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+    GIT_ALLOW_PROTOCOL: bagitRemote ? 'bagit' : '',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_NO_REPLACE_OBJECTS: '1',
+  });
+  if (gitDir) env.GIT_DIR = gitDir;
+  const result = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
+    cwd, env, encoding: 'utf8', windowsHide: true, timeout: 60_000,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(result.stderr.trim() || `git ${args[0]} failed`);
+  return result.stdout.trim();
+}
+
+function withTemporaryRepo(format, action) {
+  const folder = mkdtempSync(join(tmpdir(), 'bagit-git-'));
+  try {
+    const gitDir = join(folder, 'repo.git');
+    git(['init', '--bare', `--object-format=${format}`, '--template=', gitDir]);
+    return action(folder, gitDir);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+export function createBundle(source, options) {
+  const oid = git(['rev-parse', '--verify', '--end-of-options', `${source}^{commit}`], options);
+  if (oid.length !== 40) throw new Error('BaGIT v1 supports SHA-1 Git repositories');
+  const objects = git(['rev-parse', '--path-format=absolute', '--git-path', 'objects'], options);
+  return withTemporaryRepo('sha1', (folder, gitDir) => {
+    writeFileSync(join(gitDir, 'objects', 'info', 'alternates'), `${objects.replaceAll('\\', '/')}\n`);
+    git(['update-ref', 'refs/heads/snapshot', oid], { gitDir });
+    const file = join(folder, 'snapshot.bundle');
+    git(['bundle', 'create', file, 'refs/heads/snapshot'], { gitDir });
+    return { oid, bytes: readBundle(file) };
+  });
+}
+
+function readBundle(file) {
+  if (statSync(file).size > MAX_BUNDLE) throw new Error('Snapshot exceeds the 16 MiB prototype limit');
+  return readFileSync(file);
+}
+
+export function verifyBundle(bytes, oid, ancestors) {
+  if (bytes.length > MAX_BUNDLE) throw new Error('Snapshot exceeds the 16 MiB prototype limit');
+  withTemporaryRepo('sha1', (folder, gitDir) => {
+    const file = join(folder, 'snapshot.bundle');
+    writeFileSync(file, bytes);
+    const options = { gitDir };
+    if (git(['bundle', 'list-heads', file], options) !== `${oid} refs/heads/snapshot`) {
+      throw new Error('Snapshot does not match its signed commit');
+    }
+    git(['-c', 'transfer.fsckObjects=true', 'bundle', 'unbundle', file], options);
+    git(['fsck', '--strict', '--no-reflogs', oid], options);
+    if (git(['cat-file', '-t', oid], options) !== 'commit') throw new Error('Snapshot must name a commit');
+    for (const ancestor of ancestors) {
+      try {
+        git(['merge-base', '--is-ancestor', ancestor, oid], options);
+      } catch {
+        throw new Error(`Snapshot must include ancestor ${ancestor}`);
+      }
+    }
+  });
+}
