@@ -29,7 +29,7 @@ bagit1.eyJub25jZSI6Inh5NHRnUGswSUVzSS1oRk5NWlVrclEiLCJvd25lciI6Ik1Db3dCUVlESzJWd
 
 ## Open the workspace
 
-With Git and Node.js installed, run `npm run ui` in this checkout and open `http://127.0.0.1:8788`. The workspace shares the CLI's local repository state. Use **New repository** to create a repository identity or **Join repository** to paste a share code. The **Network** page shows the Tor SOCKS port and the onion service configuration for serving peers.
+With Git and Node.js installed, run `npm ci` and then `npm run ui` in this checkout. Open `http://127.0.0.1:8788`. The workspace shares the CLI's local repository state. Use **New repository** to create a repository identity or **Join repository** to paste a share code. The **Network** page shows the Tor SOCKS port and the onion service configuration for serving peers.
 
 Open a repository to publish a branch from an existing Git folder, clone a verified local copy, or browse pull requests and review their changes. Use **Peers** to save an onion address, sync a copy, or start serving. Git merges run in a local Git working copy. Use **Record merge** in the workspace to publish the resulting commit.
 
@@ -40,6 +40,7 @@ The workspace listens only on `127.0.0.1`. Point your Tor onion service at the s
 With Git and Node.js 22.12 or newer on Windows or macOS, run these commands in the BaGIT checkout. The first desktop launch downloads the pinned Electron runtime. The CLI and browser workspace can still run without Electron.
 
 ```text
+npm ci
 npm --prefix desktop ci
 npm run desktop
 ```
@@ -52,7 +53,7 @@ External Tor is the default. To let BaGIT run Tor, select **Run Tor with BaGIT**
 
 ## Set up a peer
 
-Install Git, Node.js 18.18 or newer, and a Tor daemon. BaGIT uses only Node's standard library. Add the BaGIT directory to `PATH` so Git can find the remote helper. In PowerShell, run these commands from the BaGIT directory before switching to your working repository.
+Install Git, Node.js 18.18 or newer, and a Tor daemon. Run `npm ci` in the checkout to install the Tor address checksum dependency. Add the BaGIT directory to `PATH` so Git can find the remote helper. In PowerShell, run these commands from the BaGIT directory before switching to your working repository.
 
 ```powershell
 $BaGit = (Resolve-Path .\bagit.mjs).Path
@@ -130,4 +131,4 @@ Run the merge in the maintainer's working copy on the branch whose history you i
 
 ## Verify the workflow
 
-Run `node --test` for the end-to-end test with a local SOCKS5 fixture. Set `BAGIT_TEST_TOR` to a Tor executable and run the same command to test using temporary onion services on the public Tor network. The test uses synthetic commits and an isolated Tor state directory.
+Run `npm ci` and `node --test` for the end-to-end test with a local SOCKS5 fixture. Set `BAGIT_TEST_TOR` to a Tor executable and run the same command to test using temporary onion services on the public Tor network. The test uses synthetic commits and an isolated Tor state directory.
