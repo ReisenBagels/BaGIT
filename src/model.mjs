@@ -1,6 +1,7 @@
 import {
   createHash, createPublicKey, generateKeyPairSync, randomBytes, sign, verify,
 } from 'node:crypto';
+import { sha3_256 } from '@noble/hashes/sha3';
 import {
   existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync,
   unlinkSync, writeFileSync,
@@ -68,7 +69,8 @@ export function onionHost(host) {
     }
   }
   const address = Buffer.from(bytes);
-  const checksum = createHash('sha3-256').update('.onion checksum')
+  // Electron's bundled Node runtime can lack OpenSSL's SHA3-256 digest.
+  const checksum = sha3_256.create().update(Buffer.from('.onion checksum'))
     .update(address.subarray(0, 32)).update(Buffer.from([3])).digest().subarray(0, 2);
   requireValue(address[34] === 3 && address.subarray(32, 34).equals(checksum), 'Invalid onion checksum');
   return host;

@@ -36,6 +36,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - run: npm ci --no-audit --no-fund
       - run: node --test
       - run: npm ci --no-audit --no-fund
         working-directory: desktop
@@ -49,6 +50,11 @@ jobs:
           if (-not $cli) { throw 'Packaged CLI is missing' }
           $helpText = & $cli.FullName help | Out-String
           if ($LASTEXITCODE -ne 0 -or $helpText -notmatch 'daemon start') { throw 'Packaged CLI failed' }
+          $env:BAGIT_HOME = Join-Path $env:RUNNER_TEMP 'bagit-packaged'
+          $repo = & $cli.FullName init
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged CLI could not create an identity' }
+          $share = & $cli.FullName share $repo jr4uqo6jx2fi2xlifpt7p4n5kh5kcjgvbggx6vdsdxmq2qs6qyscgrad.onion
+          if ($LASTEXITCODE -ne 0 -or $share -notmatch '^bagit1\.') { throw 'Packaged CLI onion validation failed' }
       - name: Check macOS packaged CLI
         if: matrix.platform == 'mac'
         shell: bash
@@ -57,6 +63,11 @@ jobs:
           [[ -n "$bundle" ]]
           help_text="$("$bundle/Contents/Resources/app/packaging/cli/bagit" help)"
           [[ "$help_text" == *"daemon start"* ]]
+          export BAGIT_HOME="$RUNNER_TEMP/bagit-packaged"
+          cli="$bundle/Contents/Resources/app/packaging/cli/bagit"
+          repo="$("$cli" init)"
+          share="$("$cli" share "$repo" jr4uqo6jx2fi2xlifpt7p4n5kh5kcjgvbggx6vdsdxmq2qs6qyscgrad.onion)"
+          [[ "$share" == bagit1.* ]]
       - uses: actions/upload-artifact@v4
         with:
           name: bagit-${{ matrix.platform }}-${{ matrix.architecture }}
