@@ -2,10 +2,10 @@ BaGIT is a decentralized Git application for publishing, replicating, and review
 
 | Platform | Download |
 | --- | --- |
-| Windows x64 | `BaGIT-0.2.1-windows-x64.exe` |
-| Windows ARM64 | `BaGIT-0.2.1-windows-arm64.exe` |
-| macOS Intel | `BaGIT-0.2.1-macos-x64.dmg` |
-| macOS Apple Silicon | `BaGIT-0.2.1-macos-arm64.dmg` |
+| Windows x64 | `BaGIT-0.2.2-windows-x64.exe` |
+| Windows ARM64 | `BaGIT-0.2.2-windows-arm64.exe` |
+| macOS Intel | `BaGIT-0.2.2-macos-x64.dmg` |
+| macOS Apple Silicon | `BaGIT-0.2.2-macos-arm64.dmg` |
 
 The desktop app and `bagit daemon` CLI use the same per-user background service. The CLI prints a loopback URL for browser use. Git and Tor are separate prerequisites. See the README for installation paths and Tor setup.
 

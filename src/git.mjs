@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,12 +34,21 @@ export function git(args, { cwd, gitDir, bagitRemote = false } = {}) {
 
 function withTemporaryRepo(format, action) {
   const folder = mkdtempSync(join(tmpdir(), 'bagit-git-'));
+  const gitDir = join(folder, 'repo.git');
   try {
-    const gitDir = join(folder, 'repo.git');
     git(['init', '--bare', `--object-format=${format}`, '--template=', gitDir]);
     return action(folder, gitDir);
   } finally {
-    rmSync(folder, { recursive: true, force: true });
+    const packs = join(gitDir, 'objects', 'pack');
+    if (process.platform === 'win32' && existsSync(packs)) {
+      // Git marks its pack files read-only. Clear that attribute only in the disposable repository.
+      for (const file of readdirSync(packs, { withFileTypes: true })) {
+        if (file.isFile() && /^pack-[a-f0-9]{40}\.(pack|idx|rev|keep|bitmap)$/.test(file.name)) {
+          chmodSync(join(packs, file.name), 0o600);
+        }
+      }
+    }
+    rmSync(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 75 });
   }
 }
 

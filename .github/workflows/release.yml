@@ -55,6 +55,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Packaged CLI could not create an identity' }
           $share = & $cli.FullName share $repo jr4uqo6jx2fi2xlifpt7p4n5kh5kcjgvbggx6vdsdxmq2qs6qyscgrad.onion
           if ($LASTEXITCODE -ne 0 -or $share -notmatch '^bagit1\.') { throw 'Packaged CLI onion validation failed' }
+          $env:BAGIT_TEST_PACKAGED_CLI = Join-Path $cli.DirectoryName 'BaGIT.exe'
+          $env:BAGIT_TEST_PACKAGED_ENTRY = Join-Path $cli.DirectoryName 'resources/app/bagit.mjs'
+          node --test test/workflow.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged clone and replication failed' }
       - name: Check macOS packaged CLI
         if: matrix.platform == 'mac'
         shell: bash
@@ -68,6 +72,9 @@ jobs:
           repo="$("$cli" init)"
           share="$("$cli" share "$repo" jr4uqo6jx2fi2xlifpt7p4n5kh5kcjgvbggx6vdsdxmq2qs6qyscgrad.onion)"
           [[ "$share" == bagit1.* ]]
+          BAGIT_TEST_PACKAGED_CLI="$bundle/Contents/MacOS/BaGIT" \
+            BAGIT_TEST_PACKAGED_ENTRY="$bundle/Contents/Resources/app/bagit.mjs" \
+            node --test test/workflow.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: bagit-${{ matrix.platform }}-${{ matrix.architecture }}

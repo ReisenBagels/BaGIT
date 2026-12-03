@@ -13,7 +13,9 @@ import { decodeEvent } from '../src/model.mjs';
 
 const runFile = promisify(execFile);
 const root = fileURLToPath(new URL('..', import.meta.url));
-const cli = join(root, 'bagit.mjs');
+const packagedCLI = process.env.BAGIT_TEST_PACKAGED_CLI;
+const cli = process.env.BAGIT_TEST_PACKAGED_ENTRY || join(root, 'bagit.mjs');
+const cliRuntime = packagedCLI || process.execPath;
 const daemon = process.env.BAGIT_TEST_TOR;
 
 function onionName() {
@@ -130,8 +132,8 @@ async function router(folder, ports, context) {
   return { socks, hosts, stop: shutdown };
 }
 
-test(`publishes, reviews and clones from an independent seed (${daemon ? 'Tor' : 'SOCKS fixture'})`,
-  { timeout: daemon ? 240_000 : 75_000 }, async (context) => {
+test(`publishes, reviews and clones from an independent seed (${daemon ? 'Tor' : 'SOCKS fixture'}${packagedCLI ? ', packaged' : ''})`,
+  { timeout: daemon ? 240_000 : packagedCLI ? 150_000 : 75_000 }, async (context) => {
     const folder = await mkdtemp(join(tmpdir(), 'bagit-test-'));
     const children = [];
     context.after(async () => {
@@ -147,19 +149,23 @@ test(`publishes, reviews and clones from an independent seed (${daemon ? 'Tor' :
       GIT_AUTHOR_NAME: 'BaGIT test', GIT_AUTHOR_EMAIL: 'test@example.invalid',
       GIT_COMMITTER_NAME: 'BaGIT test', GIT_COMMITTER_EMAIL: 'test@example.invalid',
     });
+    if (packagedCLI) {
+      baseEnv.ELECTRON_RUN_AS_NODE = '1';
+      baseEnv.BAGIT_JS_RUNTIME = packagedCLI;
+    }
     const ownerGit = join(folder, 'owner-work');
     const authorGit = join(folder, 'author-work');
     const finalGit = join(folder, 'reader-work');
     await mkdir(ownerGit);
     const env = (name) => ({ ...baseEnv, BAGIT_HOME: join(folder, name) });
     const call = async (file, args, name, cwd = folder) => (await runFile(file, args, {
-      env: env(name), cwd, windowsHide: true, timeout: daemon ? 120_000 : 35_000,
+      env: env(name), cwd, windowsHide: true, timeout: daemon ? 120_000 : packagedCLI ? 75_000 : 35_000,
     })).stdout.trim();
-    const bagit = (name, ...args) => call(process.execPath, [cli, ...args], name);
+    const bagit = (name, ...args) => call(cliRuntime, [cli, ...args], name);
     const git = (name, cwd, ...args) => call('git', args, name, cwd);
     const repo = await bagit('owner', 'init');
     const startPeer = async (name, port) => {
-      const processInfo = start(process.execPath, [cli, 'serve', String(port), repo], { env: env(name) }, /Serving on/);
+      const processInfo = start(cliRuntime, [cli, 'serve', String(port), repo], { env: env(name) }, /Serving on/);
       children.push(processInfo.child);
       await processInfo.started;
       return processInfo.child;
@@ -197,7 +203,7 @@ test(`publishes, reviews and clones from an independent seed (${daemon ? 'Tor' :
     await bagit('author', 'reply', repo, comment, 'Thanks');
     await bagit('owner', 'sync', repo, route.hosts[1]);
     await git('owner', ownerGit, 'merge', '--no-ff', `refs/remotes/bagit/${topic.slice('refs/heads/'.length)}`, '-m', 'Merge proposal');
-    await call(process.execPath, [cli, 'merge', repo, proposal], 'owner', ownerGit);
+    await call(cliRuntime, [cli, 'merge', repo, proposal], 'owner', ownerGit);
 
     await bagit('seed', 'join', ownerInvite);
     assert.match(await bagit('seed', 'sync', repo), /6 new events/);
