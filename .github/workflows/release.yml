@@ -4,12 +4,22 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build and publish
+        type: string
+      windows_from_run:
+        description: Optional earlier run with tested Windows artifacts for the same tag
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   build:
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -33,17 +43,41 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Verify the existing Windows build used this commit
+        if: matrix.platform == 'win' && inputs.windows_from_run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_RUN: ${{ inputs.windows_from_run }}
+        run: |
+          [[ "$PREVIOUS_RUN" =~ ^[0-9]+$ ]]
+          previous_commit="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PREVIOUS_RUN" --jq .head_sha)"
+          [[ "$previous_commit" == "$(git rev-parse HEAD)" ]]
+      - uses: actions/download-artifact@v4
+        if: matrix.platform == 'win' && inputs.windows_from_run
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.windows_from_run }}
+          name: bagit-${{ matrix.platform }}-${{ matrix.architecture }}
+          path: release-dist
       - uses: actions/setup-node@v6
+        if: matrix.platform != 'win' || !inputs.windows_from_run
         with:
           node-version: '24'
       - run: npm ci --no-audit --no-fund
+        if: matrix.platform != 'win' || !inputs.windows_from_run
       - run: node --test
+        if: matrix.platform != 'win' || !inputs.windows_from_run
       - run: npm ci --no-audit --no-fund
+        if: matrix.platform != 'win' || !inputs.windows_from_run
         working-directory: desktop
       - name: Build installer
+        if: matrix.platform != 'win' || !inputs.windows_from_run
         run: node desktop/node_modules/electron-builder/out/cli/cli.js --config packaging/electron-builder.yml --${{ matrix.platform }} --${{ matrix.architecture }} --publish never
       - name: Check Windows packaged CLI
-        if: matrix.platform == 'win'
+        if: matrix.platform == 'win' && !inputs.windows_from_run
         shell: pwsh
         run: |
           $cli = Get-ChildItem release-dist -Recurse -Filter bagit.cmd | Select-Object -First 1
@@ -63,7 +97,7 @@ jobs:
         if: matrix.platform == 'mac'
         shell: bash
         run: |
-          bundle="$(find release-dist -name BaGIT.app -type d -print -quit)"
+          bundle="$(find "$PWD/release-dist" -name BaGIT.app -type d -print -quit)"
           [[ -n "$bundle" ]]
           help_text="$("$bundle/Contents/Resources/app/packaging/cli/bagit" help)"
           [[ "$help_text" == *"daemon start"* ]]
@@ -82,13 +116,15 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: inputs.tag || startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           pattern: bagit-*
@@ -96,8 +132,11 @@ jobs:
           merge-multiple: true
       - name: Check installers and write checksums
         shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="${RELEASE_TAG#v}"
           [[ "$(node -p 'require("./package.json").version')" == "$version" ]]
           cd release-assets
           sha256sum "BaGIT-$version-windows-x64.exe" "BaGIT-$version-windows-arm64.exe" \
@@ -106,6 +145,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --prerelease \
-            --title "BaGIT $GITHUB_REF_NAME Preview" --notes-file packaging/release-notes.md
+          gh release create "$RELEASE_TAG" release-assets/* --verify-tag --prerelease \
+            --title "BaGIT $RELEASE_TAG Preview" --notes-file packaging/release-notes.md
